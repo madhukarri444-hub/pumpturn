@@ -1,35 +1,31 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { GITHUB_URL, REPO_URL, STORAGE_KEY } from "./config/constants";
 import { downloadCsv } from "./utils/exportCsv";
+
 const SEED = [
-  { id: 1, farmer: "Venkat Rao", plot: "North-1", mins: 60, missed: 0, status: "scheduled" },
-  { id: 2, farmer: "Surya P", plot: "East-3", mins: 60, missed: 45, status: "priority" },
-  { id: 3, farmer: "Ramesh K", plot: "West-2", mins: 60, missed: 15, status: "scheduled" },
+  { id: 1, plot: "Plot A (North)", owed: 60, completed: 0 },
+  { id: 2, plot: "Plot B (Canal)", owed: 30, completed: 1 },
+  { id: 3, plot: "Plot C (South)", owed: 0, completed: 2 },
 ];
 export default function App() {
-  const [turns, setTurns] = useState(() => { try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || SEED; } catch { return SEED; } });
-  const [farmer, setFarmer] = useState("");
-  const [plot, setPlot] = useState("");
-  useEffect(() => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(turns)); } catch {} }, [turns]);
-  const sorted = [...turns].sort((a, b) => b.missed - a.missed);
-  const add = (e) => { e.preventDefault(); if (!farmer.trim()) return; setTurns([...turns, { id: Date.now(), farmer: farmer.trim(), plot: plot.trim() || "New Plot", mins: 60, missed: 0, status: "scheduled" }]); setFarmer(""); setPlot(""); };
-  const outage = (id) => setTurns(turns.map((t) => t.id === id ? { ...t, missed: t.missed + 30, status: "priority" } : t));
-  const done = (id) => setTurns(turns.map((t) => t.id === id ? { ...t, missed: 0, status: "done" } : t));
+  const [plots, setPlots] = useState(() => { try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || SEED; } catch { return SEED; } });
+  const [mins, setMins] = useState(30); const [newPlot, setNewPlot] = useState("");
+  useEffect(() => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(plots)); } catch {} }, [plots]);
+  const sorted = useMemo(() => [...plots].sort((a,b) => b.owed - a.owed || a.completed - b.completed), [plots]);
+  const addOutage = (id) => setPlots(plots.map((p) => p.id === id ? { ...p, owed: p.owed + (Number(mins)||30) } : p));
+  const markDone = (id) => setPlots(plots.map((p) => p.id === id ? { ...p, owed: 0, completed: p.completed + 1 } : p));
+  const addPlot = (e) => { e.preventDefault(); if (!newPlot.trim()) return; setPlots([...plots, { id: Date.now(), plot: newPlot.trim(), owed: 0, completed: 0 }]); setNewPlot(""); };
+  const resetCycle = () => setPlots(plots.map((p) => ({ ...p, owed: 0, completed: 0 })));
   return (<div className="wrap">
-    <header className="header"><div className="brand"><div className="logo">PT</div><div><h1>PumpTurn</h1><div className="muted">Fair Shared Irrigation &amp; Outage Compensation Scheduler</div></div></div>
-      <div className="row"><button className="btn" onClick={()=>downloadCsv("pumpturn.csv", turns)}>Export CSV</button><button className="btn" onClick={()=>setTurns(SEED)}>Reset</button><a className="btn primary" href={REPO_URL} target="_blank" rel="noreferrer">GitHub ?</a></div></header>
-    <section className="kpis">
-      <div className="kpi"><div className="label">Queued Plots</div><h2>{turns.filter((t)=>t.status!=="done").length}</h2></div>
-      <div className="kpi"><div className="label">Outage Time Owed</div><h2>{turns.reduce((a,b)=>a+b.missed,0)} min</h2></div>
-      <div className="kpi"><div className="label">Completed Turns</div><h2>{turns.filter((t)=>t.status==="done").length}</h2></div>
-    </section>
-    <form className="card" onSubmit={add}><h3>Add Farmer Field Slot</h3><div className="grid">
-      <input className="input" placeholder="Farmer name" value={farmer} onChange={(e)=>setFarmer(e.target.value)} />
-      <input className="input" placeholder="Plot ID (e.g., South-4)" value={plot} onChange={(e)=>setPlot(e.target.value)} />
-      <button className="btn primary" type="submit">+ Add Slot</button>
+    <header className="header"><div className="brand"><div className="logo">PT</div><div><h1>PumpTurn</h1><div className="muted">Irrigation Rotation, Custom Outage Comp &amp; Cycle Reset</div></div></div>
+      <div className="row"><button className="btn" onClick={()=>downloadCsv("pumpturn.csv", plots)}>Export CSV</button><button className="btn" onClick={resetCycle}>Reset Cycle</button><a className="btn primary" href={REPO_URL} target="_blank" rel="noreferrer">GitHub ↗</a></div></header>
+    <form className="card" onSubmit={addPlot}><h3>Add Plot &amp; Outage Minutes</h3><div className="grid">
+      <input className="input" placeholder="New plot name" value={newPlot} onChange={(e)=>setNewPlot(e.target.value)} />
+      <input className="input" type="number" min="5" max="240" placeholder="Outage mins" value={mins} onChange={(e)=>setMins(e.target.value)} />
+      <button className="btn primary" type="submit">+ Add Plot</button>
     </div></form>
-    {sorted.map((t)=>(<div key={t.id} className="card between"><div><strong>{t.farmer}</strong> ? {t.plot} <span className={`pill ${t.status==="priority"?"warn":t.status==="done"?"ok":""}`}>{t.status.toUpperCase()}</span><div className="muted">{t.mins}m base ? <strong>{t.missed}m owed</strong> from power cuts</div></div>
-      <div className="row"><button className="btn" onClick={()=>outage(t.id)}>Log Outage (+30m)</button><button className="btn primary" onClick={()=>done(t.id)}>Mark Done</button></div></div>))}
-    <footer className="footer"><span>PumpTurn ? SHORE 5th Edition</span><a href={GITHUB_URL} target="_blank" rel="noreferrer">{GITHUB_URL}</a></footer>
+    <div className="card"><h3>Priority Turn Queue</h3>{sorted.map((p,i)=><div key={p.id} className="item between"><div><span className="pill">#{i+1}</span> <strong>{p.plot}</strong> · Owed: <span className={"pill " + (p.owed>0?"warn":"ok")}>{p.owed}m</span> · Turns: {p.completed}</div>
+      <div className="row"><button className="btn" onClick={()=>addOutage(p.id)}>+{mins}m Outage</button><button className="btn primary" onClick={()=>markDone(p.id)}>Complete Turn</button></div></div>)}</div>
+    <footer className="footer"><span>PumpTurn · SHORE 5th Edition</span><a href={GITHUB_URL} target="_blank" rel="noreferrer">{GITHUB_URL}</a></footer>
   </div>);
 }
